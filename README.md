@@ -1,5 +1,7 @@
 # Enterprise-Grade Agentic RAG Platform
 
+[![CI](https://github.com/Os-De/agentic-rag-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/Os-De/agentic-rag-platform/actions/workflows/ci.yml)
+
 > A production-grade platform for **agentic RAG, fine-tuning, and MLOps** — designed and built end-to-end: system design, secure backend, observability, evaluation gates, drift detection, and cloud deployment. Built to demonstrate Lead GenAI Engineer (Systems Engineer) capabilities.
 
 **Status:** ✅ v1.0 — all phases implemented (see [PLAN.md](PLAN.md) for the phase map and what to study/extend in each).
@@ -10,7 +12,7 @@ Authenticated users upload documents and ask questions answered **only** from th
 
 | Capability | Implementation |
 |---|---|
-| Agentic RAG (LangGraph) | analyze → route → retrieve → grade → rewrite → generate, with conversation memory |
+| Agentic RAG (LangGraph) | analyze → route → retrieve → grade → rewrite → generate, with durable conversation memory (Postgres) |
 | Query analysis | Spell/ambiguity correction before retrieval; small-talk routing; superlative-intent detection (ADR-009) |
 | Structural retrieval | `phase_number` metadata + Qdrant range index: "what's the final phase?" ranks by structure, not text similarity |
 | Multi-provider LLMs | Ollama (local) / OpenAI / Anthropic — switchable per request |
@@ -111,13 +113,15 @@ Key endpoints: `/auth/token` `/auth/me` `/auth/change-password` `/ingest` `/docu
 
 ## Production
 
+Set a random `JWT_SECRET_KEY` (32+ characters, e.g. `openssl rand -hex 32`) and your own `ADMIN_PASSWORD` in `.env` first: with `ENVIRONMENT=prod` the API refuses to start on the public defaults.
+
 ```bash
 # Single VM with automatic HTTPS (Caddy):
 DOMAIN=rag.example.com POSTGRES_PASSWORD=... GRAFANA_PASSWORD=... \
   docker compose -f docker-compose.prod.yml up -d --build
 ```
 
-Managed cloud instead: follow [infra/azure.md](infra/azure.md) or [infra/gcp.md](infra/gcp.md). Release flow: `git tag v1.0.0 && git push --tags` → CD builds GHCR images (+ optional cloud deploy). CI runs lint + tests + eval-metric regression on every push; the full quality gate runs weekly and on demand (`eval.yml`).
+Managed cloud instead: follow [infra/azure.md](infra/azure.md) or [infra/gcp.md](infra/gcp.md). Release flow: `git tag v1.0.0 && git push --tags` → CD builds GHCR images (+ optional cloud deploy). CI runs lint + tests + eval-metric regression on every push; the full quality gate runs weekly and on demand (`eval.yml`) once the `OPENAI_API_KEY` repo secret is set.
 
 ## Development
 
@@ -158,4 +162,6 @@ MLOps workflows: [evals/](evals/README.md) (eval program) · [ml/evaluation](ml/
 
 - **Re-ingest after upgrading** from the pre-analyzer version: old chunks lack `phase_number` metadata (delete the collection in the Qdrant dashboard or change `QDRANT_COLLECTION`, then re-run `scripts/ingest_samples.py`).
 - Arabic/multilingual corpora: set a multilingual embedding model (see `.env.example`) and re-ingest; `qwen2.5:7b` is a strong local model for Arabic.
+- **Qdrant 1.12 → 1.16:** if you have data from an older checkout, delete the `qdrant_data` volume and re-ingest (Qdrant only supports upgrading one minor version at a time).
+- **Model size matters:** the default `llama3.1:8b` or an API model is recommended. Very small models (1–3B) stay grounded but misread context more often.
 - License: MIT.

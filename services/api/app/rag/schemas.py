@@ -13,6 +13,7 @@ class ChatRequest(BaseModel):
     # Strategy knobs (eval program): vary agentic strategy per request, not just prompts
     grading: bool | None = None  # False = skip chunk grading (cheaper, maybe worse)
     max_rewrites: int | None = Field(default=None, ge=0, le=3)  # override rewrite budget
+    include_content: bool = False  # return full chunk text in sources (evals need it)
 
 
 class UsageOut(BaseModel):
@@ -43,6 +44,7 @@ class SourceChunk(BaseModel):
     score: float | None = None
     retrieval: str | None = None  # "phase_rank" when structural retrieval was used
     snippet: str
+    content: str | None = None  # full chunk, only with include_content
 
 
 class ChatResponse(BaseModel):

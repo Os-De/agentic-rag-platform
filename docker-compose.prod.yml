@@ -29,7 +29,12 @@ services:
     env_file: .env
     environment:
       ENVIRONMENT: prod
-      WEB_CONCURRENCY: "4"
+      # One worker: requests wait on the LLM in a threadpool, so extra processes add
+      # little, and Prometheus counters and rate limits are per process.
+      WEB_CONCURRENCY: "1"
+      # Trust Caddy's X-Forwarded-For so rate limits and logs see the real client IP.
+      # Safe because the API has no host port: only Caddy and the UI can reach it.
+      FORWARDED_ALLOW_IPS: "*"
       CORS_ORIGINS: https://${DOMAIN:-localhost}
       DATABASE_URL: postgresql+psycopg://rag:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/rag
       QDRANT_URL: http://qdrant:6333
@@ -75,7 +80,7 @@ services:
     restart: always
 
   qdrant:
-    image: qdrant/qdrant:v1.12.1
+    image: qdrant/qdrant:v1.16.3
     container_name: rag-qdrant
     volumes:
       - qdrant_data:/qdrant/storage

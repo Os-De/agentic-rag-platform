@@ -9,9 +9,9 @@ jobs:
   lint-and-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
@@ -29,6 +29,31 @@ jobs:
 
       - name: Eval metric regression tests (Program Phase 12)
         run: pytest evals/tests -q
+
+  # Boots the real containers (Postgres, Qdrant, API with 4 workers) and ingests the
+  # samples. Catches what SQLite and stubs can't: image, startup races, embeddings.
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Start the stack
+        run: |
+          cp .env.example .env
+          echo "WEB_CONCURRENCY=4" >> .env
+          docker compose up -d --build
+      - name: Wait for health
+        run: timeout 180 bash -c 'until curl -fsS http://localhost:8000/health; do sleep 3; done'
+      - name: Log in and ingest the samples
+        run: |
+          pip install httpx
+          python scripts/ingest_samples.py
+      - name: Logs
+        if: failure()
+        run: docker compose logs --no-color --tail 200
 
   # The full judge-based quality gate (RAGAS + baseline scorecard) runs in
   # eval.yml — weekly cron + manual dispatch — because it needs live services.

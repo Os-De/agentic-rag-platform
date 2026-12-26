@@ -5,7 +5,11 @@ Import via `get_settings()` (cached) so tests can override env before first use.
 
 from functools import lru_cache
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_JWT_SECRET = "change-me-to-a-long-random-string"
+DEFAULT_ADMIN_PASSWORD = "admin123"
 
 
 class Settings(BaseSettings):
@@ -20,11 +24,11 @@ class Settings(BaseSettings):
     cors_origins: str = "*"  # comma-separated exact origins in prod (Phase 9)
 
     # Security
-    jwt_secret_key: str = "change-me-to-a-long-random-string"
+    jwt_secret_key: str = DEFAULT_JWT_SECRET
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60
     admin_email: str = "admin@example.com"
-    admin_password: str = "admin123"  # dev seed only — override in .env
+    admin_password: str = DEFAULT_ADMIN_PASSWORD  # dev seed only — override in .env
     rate_limit_login: str = "10/minute"  # slowapi syntax (Phase 4)
     rate_limit_chat: str = "30/minute"
 
@@ -66,6 +70,16 @@ class Settings(BaseSettings):
 
     # Limits
     max_upload_bytes: int = 10 * 1024 * 1024  # 10 MB
+
+    @model_validator(mode="after")
+    def _no_default_secrets_in_prod(self) -> "Settings":
+        """The defaults are public in this repo: anyone could forge an admin token."""
+        if self.environment.lower() == "prod":
+            if self.jwt_secret_key == DEFAULT_JWT_SECRET or len(self.jwt_secret_key) < 32:
+                raise ValueError("ENVIRONMENT=prod needs a JWT_SECRET_KEY of 32+ random characters")
+            if self.admin_password == DEFAULT_ADMIN_PASSWORD:
+                raise ValueError("ENVIRONMENT=prod needs a non-default ADMIN_PASSWORD")
+        return self
 
     @property
     def cors_origin_list(self) -> list[str]:

@@ -27,6 +27,7 @@ def main() -> None:
         resp.raise_for_status()
         headers = {"Authorization": f"Bearer {resp.json()['access_token']}"}
 
+        failed = 0
         for path in sorted(SAMPLES_DIR.glob("*")):
             if path.suffix.lower() not in {".txt", ".md", ".markdown", ".pdf"}:
                 continue
@@ -35,13 +36,16 @@ def main() -> None:
                 headers=headers,
                 files={"file": (path.name, path.read_bytes())},
             )
-            if r.status_code == 201:
+            if r.status_code in (200, 201):  # 200 = already ingested
                 print(f"✔ {path.name}: {r.json()['num_chunks']} chunks")
             else:
+                failed += 1
                 print(f"✘ {path.name}: {r.status_code} {r.text}")
 
         docs = client.get("/api/v1/documents", headers=headers).json()
         print(f"\nKnowledge base now holds {len(docs)} document(s).")
+        if failed:
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":

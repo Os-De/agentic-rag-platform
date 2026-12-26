@@ -10,12 +10,32 @@ on:
     - cron: "0 5 * * 1"   # weekly Monday 05:00 UTC — continuous eval cadence
 
 jobs:
+  # Secrets can't be read in a job-level `if`, so check here and skip cleanly
+  # instead of failing every week when no key is configured.
+  preflight:
+    runs-on: ubuntu-latest
+    outputs:
+      has_key: ${{ steps.check.outputs.has_key }}
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+    steps:
+      - id: check
+        run: |
+          if [ -n "$OPENAI_API_KEY" ]; then
+            echo "has_key=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_key=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::OPENAI_API_KEY secret is not set, so the eval was skipped."
+          fi
+
   eval:
+    needs: preflight
+    if: needs.preflight.outputs.has_key == 'true'
     runs-on: ubuntu-latest
     env:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Prepare env file (API provider = openai in CI)
         run: |
@@ -33,7 +53,7 @@ jobs:
           done
           docker compose logs api; exit 1
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
 
@@ -57,7 +77,7 @@ jobs:
 
       - name: Upload results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: eval-results
           path: |

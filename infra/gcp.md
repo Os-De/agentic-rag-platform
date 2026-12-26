@@ -21,6 +21,7 @@ gcloud sql databases create rag --instance=rag-pg
 
 # 3. Secrets
 echo -n "$(openssl rand -hex 32)" | gcloud secrets create jwt-secret --data-file=-
+echo -n "<strong-password>" | gcloud secrets create admin-password --data-file=-
 echo -n "<OPENAI_API_KEY>" | gcloud secrets create openai-key --data-file=-
 
 # 4. Deploy API from the GHCR image (or mirror to Artifact Registry)
@@ -29,7 +30,7 @@ gcloud run deploy rag-api \
   --region europe-west1 --allow-unauthenticated \
   --port 8000 --min-instances 0 --max-instances 3 \
   --add-cloudsql-instances <project>:europe-west1:rag-pg \
-  --set-secrets JWT_SECRET_KEY=jwt-secret:latest,OPENAI_API_KEY=openai-key:latest \
+  --set-secrets JWT_SECRET_KEY=jwt-secret:latest,ADMIN_PASSWORD=admin-password:latest,OPENAI_API_KEY=openai-key:latest \
   --set-env-vars ENVIRONMENT=prod,LLM_PROVIDER=openai,\
 DATABASE_URL="postgresql+psycopg://postgres:<pw>@/rag?host=/cloudsql/<project>:europe-west1:rag-pg",\
 QDRANT_URL="<qdrant-cloud-url>",CORS_ORIGINS="https://<ui-url>"

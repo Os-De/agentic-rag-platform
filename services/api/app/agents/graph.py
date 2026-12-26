@@ -16,15 +16,16 @@ Eval program hooks (docs/04-eval-program.md):
 
 import time
 import uuid
+from functools import lru_cache
 from typing import TypedDict
 
 import structlog
 from langchain_core.documents import Document
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
 from app.agents.analyzer import parse_analysis
+from app.agents.memory import get_checkpointer
 from app.core.config import get_settings
 from app.core.metrics import RAG_NODE_SECONDS
 from app.llm.providers import get_chat_model
@@ -34,6 +35,7 @@ from app.rag.prompts import (
     GENERATION_SYSTEM,
     GENERATION_USER,
     GRADER_PROMPT,
+    GRADER_YES_NO,
     REWRITE_PROMPT,
     format_context,
     format_history,
@@ -92,7 +94,11 @@ def analyze_query_node(state: RAGState) -> dict:
     """Spell check + ambiguity check + route + intent detection (runs first)."""
     started = time.perf_counter()
     llm = _llm(state)
-    msg = llm.invoke(ANALYZER_PROMPT.format(question=state["question"]))
+    msg = llm.invoke(
+        ANALYZER_PROMPT.format(
+            history=format_history(state.get("history")), question=state["question"]
+        )
+    )
     analysis = parse_analysis(str(msg.content), original_question=state["question"])
     if analysis.was_corrected:
         log.info("query corrected", old=state["question"][:80],
@@ -119,7 +125,7 @@ def retrieve_node(state: RAGState) -> dict:
     analysis = state.get("analysis") or {}
     if analysis.get("wants_latest_phase"):
         k = state.get("top_k") or get_settings().retrieval_top_k
-        phase_docs = retrieve_by_phase_rank(k=k)
+        phase_docs = retrieve_by_phase_rank(k=k, source=state.get("source"))
         seen = {(d.metadata.get("source"), d.metadata.get("chunk_index")) for d in phase_docs}
         docs = phase_docs + [
             d for d in docs
@@ -139,15 +145,25 @@ class _Grade(BaseModel):
 
 
 def _chunk_is_relevant(llm, question: str, text: str) -> tuple[bool, object | None]:
-    """Returns (relevant, raw_message_or_None). Structured-output path loses
-    usage_metadata (known limitation — upgrade via include_raw in Phase 6)."""
+    """Returns (relevant, raw_message). include_raw keeps usage_metadata, so grading
+    calls (the bulk of a request's LLM calls) count towards tokens and cost."""
     prompt = GRADER_PROMPT.format(question=question, document=text[:1500])
     try:
-        return bool(llm.with_structured_output(_Grade).invoke(prompt).relevant), None
+        result = llm.with_structured_output(_Grade, include_raw=True).invoke(prompt)
+        if result["parsed"] is None:
+            raise ValueError("structured grade could not be parsed")
+        return bool(result["parsed"].relevant), result["raw"]
     except Exception:  # provider/model without structured output → token fallback
-        msg = llm.invoke(prompt)
+        msg = llm.invoke(prompt + GRADER_YES_NO)
         verdict = str(msg.content).strip().lower()
         return verdict.startswith("yes") or "yes" in verdict[:10], msg
+
+
+def _rewrites_left(state: RAGState) -> bool:
+    cap = state.get("max_rewrites")
+    if cap is None:
+        cap = get_settings().max_query_rewrites
+    return state.get("rewrites", 0) < cap
 
 
 def grade_documents_node(state: RAGState) -> dict:
@@ -169,6 +185,12 @@ def grade_documents_node(state: RAGState) -> dict:
             raw_msgs.append(msg)
         if relevant:
             kept.append(doc)
+    if not kept and state["documents"] and not _rewrites_left(state):
+        # Small models reject relevant chunks too. Rather than answer "don't know" on the
+        # grader's word alone, let the generator read the best matches: it is still bound
+        # to answer only from them, or say it doesn't know.
+        log.info("grader rejected everything — falling back to the retrieved chunks")
+        kept = state["documents"]
     log.info("graded", kept=len(kept), dropped=len(state["documents"]) - len(kept))
     _observe("grade_documents", started)
     return {"documents": kept, "tokens": _add_usage(state, *raw_msgs)}
@@ -177,12 +199,8 @@ def grade_documents_node(state: RAGState) -> dict:
 def decide_after_grading(state: RAGState) -> str:
     if state["documents"]:
         return "generate"
-    cap = state.get("max_rewrites")
-    if cap is None:
-        cap = get_settings().max_query_rewrites
-    if state.get("rewrites", 0) < cap:
-        return "rewrite"
-    return "generate"  # nothing relevant + no rewrites left → honest "don't know"
+    # Empty here means nothing was retrieved at all, or rewrites remain.
+    return "rewrite" if _rewrites_left(state) else "generate"
 
 
 def rewrite_query_node(state: RAGState) -> dict:
@@ -278,12 +296,13 @@ def build_graph():
     g.add_edge("generate", END)
     g.add_edge("generate_direct", END)
 
-    # MemorySaver = in-process memory (lost on restart, per-worker). Production
-    # upgrade path: langgraph-checkpoint-postgres for durable, shared threads.
-    return g.compile(checkpointer=MemorySaver())
+    return g.compile(checkpointer=get_checkpointer())
 
 
-agent = build_graph()
+@lru_cache
+def get_agent():
+    """Built on first use, so importing this module never touches the database."""
+    return build_graph()
 
 
 def run_agent(
@@ -295,10 +314,14 @@ def run_agent(
     conversation_id: str | None = None,
     grading: bool | None = None,
     max_rewrites: int | None = None,
+    owner: str = "",
 ) -> tuple[RAGState, str]:
     """Invoke the graph. Returns (final_state, conversation_id) — pass the same
-    conversation_id back to continue the thread with memory."""
-    thread_id = conversation_id or str(uuid.uuid4())
+    conversation_id back to continue the thread with memory.
+
+    `owner` scopes the memory thread to one user, so knowing somebody else's
+    conversation_id never exposes their history."""
+    conversation_id = conversation_id or str(uuid.uuid4())
     initial: RAGState = {
         "question": question,
         "original_question": question,
@@ -311,6 +334,7 @@ def run_agent(
         "rewrites": 0,
         "tokens": {"input": 0, "output": 0},
     }
-    config = {"configurable": {"thread_id": thread_id}}
-    result = agent.invoke(initial, config=config)
-    return result, thread_id
+    config = {"configurable": {"thread_id": f"{owner}:{conversation_id}"}}
+    # durability="exit": one checkpoint per turn instead of one per graph step.
+    result = get_agent().invoke(initial, config=config, durability="exit")
+    return result, conversation_id

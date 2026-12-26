@@ -47,23 +47,28 @@ Rules:
    latest / highest / best phase, stage, or step of something.
 4. "route": use "direct" ONLY for greetings, thanks, or questions about the
    assistant itself. Everything that could need document knowledge is "retrieve".
+5. If the query refers back to the conversation ("it", "that one", "and the second?"),
+   replace the reference with what it stands for, so the query makes sense on its own.
 
-User query: {question}
+{history}User query: {question}
 
 JSON:"""
 
-# Relevance grade per retrieved chunk (CRAG-lite). Used with structured output
-# when the provider supports it, with yes/no token parsing as fallback.
+# Relevance grade per retrieved chunk (CRAG-lite). No output format in here: the
+# structured-output schema sets it. The plain-text fallback appends GRADER_YES_NO.
 GRADER_PROMPT = """\
-You are grading whether a document chunk is relevant to a question.
-Reply with exactly one word: yes or no.
+Decide whether a document chunk is relevant to a question. It is relevant if any part
+of it contains information that helps answer the question, even partially and even if
+the rest of the chunk is about something else.
 
 Question: {question}
 
 Document chunk:
 {document}
 
-Relevant (yes/no):"""
+Is the chunk relevant to the question?"""
+
+GRADER_YES_NO = "\nReply with exactly one word: yes or no."
 
 REWRITE_PROMPT = """\
 The following search query returned no relevant results from a vector database.

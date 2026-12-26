@@ -17,7 +17,7 @@ router = APIRouter(tags=["ingestion"])
 
 
 @router.post("/ingest", response_model=DocumentOut, status_code=status.HTTP_201_CREATED)
-async def ingest(
+def ingest(  # sync on purpose: embedding is blocking, so run it in the threadpool
     response: Response,
     file: UploadFile = File(...),
     user: User = Depends(require_role("engineer")),  # RBAC: writers only (architecture §6)
@@ -28,9 +28,10 @@ async def ingest(
     Identical content is deduplicated: you get the existing record with HTTP 200
     instead of 201, and nothing is re-embedded.
     """
-    data = await file.read()
-    if len(data) > get_settings().max_upload_bytes:
-        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="File too large")
+    max_bytes = get_settings().max_upload_bytes
+    data = file.file.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise HTTPException(413, detail="File too large")
     try:
         record, created = ingest_bytes(
             file.filename or "unnamed", data, uploaded_by=user.email, db=db
@@ -38,7 +39,7 @@ async def ingest(
     except UnsupportedFileType as exc:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail=str(exc)) from exc
     except EmptyDocument as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(422, detail=str(exc)) from exc
 
     if not created:
         response.status_code = status.HTTP_200_OK

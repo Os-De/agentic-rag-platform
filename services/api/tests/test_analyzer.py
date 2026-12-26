@@ -1,5 +1,7 @@
 """The analyzer must NEVER break the pipeline — malformed LLM output falls back."""
 
+import pytest
+
 from app.agents.analyzer import parse_analysis
 
 
@@ -43,3 +45,20 @@ def test_was_corrected_requires_actual_change():
 def test_empty_corrected_query_falls_back():
     raw = '{"corrected_query": "", "was_corrected": true, "route": "retrieve"}'
     assert parse_analysis(raw, "original").corrected_query == "original"
+
+
+@pytest.mark.parametrize("text, route", [
+    ("hello", "direct"),
+    ("Thanks, that helps!", "direct"),
+    ("Who are you?", "direct"),
+    ("مرحبا", "direct"),
+    ("من انت؟", "direct"),
+    ("What are the three user roles?", "retrieve"),
+    ("tell me about the refund policy", "retrieve"),
+    ("which of them can upload documents", "retrieve"),
+    ("ما هي أدوار المستخدمين", "retrieve"),
+    ("Hi, what is the refund policy?", "retrieve"),
+])
+def test_direct_route_is_vetoed_for_real_questions(text, route):
+    """A model that says "direct" to everything must not bypass the documents."""
+    assert parse_analysis('{"corrected_query": "x", "route": "direct"}', text).route == route
