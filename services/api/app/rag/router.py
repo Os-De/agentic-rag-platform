@@ -64,6 +64,7 @@ def chat(
             conversation_id=req.conversation_id,
             grading=req.grading,
             max_rewrites=req.max_rewrites,
+            owner=user.id,
         )
     except Exception as exc:  # backend (LLM/Qdrant) failures → 502, details in logs only
         RAG_REQUESTS.labels(provider=provider, outcome="error").inc()

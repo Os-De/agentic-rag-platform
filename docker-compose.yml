@@ -19,7 +19,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"   # Linux compatibility
     volumes:
-      - fastembed_cache:/root/.cache          # keep downloaded embedding models
+      - fastembed_cache:/home/appuser/.cache  # keep downloaded embedding models
     depends_on:
       postgres:
         condition: service_healthy

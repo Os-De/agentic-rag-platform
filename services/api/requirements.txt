@@ -29,7 +29,6 @@ traceloop-sdk>=0.26
 # LangChain / LangGraph ecosystem
 langchain>=0.3
 langchain-core>=0.3
-langchain-community>=0.3
 langchain-text-splitters>=0.3
 langgraph>=0.2
 langchain-openai>=0.2

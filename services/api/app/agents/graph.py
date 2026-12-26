@@ -139,11 +139,14 @@ class _Grade(BaseModel):
 
 
 def _chunk_is_relevant(llm, question: str, text: str) -> tuple[bool, object | None]:
-    """Returns (relevant, raw_message_or_None). Structured-output path loses
-    usage_metadata (known limitation — upgrade via include_raw in Phase 6)."""
+    """Returns (relevant, raw_message). include_raw keeps usage_metadata, so grading
+    calls (the bulk of a request's LLM calls) count towards tokens and cost."""
     prompt = GRADER_PROMPT.format(question=question, document=text[:1500])
     try:
-        return bool(llm.with_structured_output(_Grade).invoke(prompt).relevant), None
+        result = llm.with_structured_output(_Grade, include_raw=True).invoke(prompt)
+        if result["parsed"] is None:
+            raise ValueError("structured grade could not be parsed")
+        return bool(result["parsed"].relevant), result["raw"]
     except Exception:  # provider/model without structured output → token fallback
         msg = llm.invoke(prompt)
         verdict = str(msg.content).strip().lower()
@@ -295,10 +298,14 @@ def run_agent(
     conversation_id: str | None = None,
     grading: bool | None = None,
     max_rewrites: int | None = None,
+    owner: str = "",
 ) -> tuple[RAGState, str]:
     """Invoke the graph. Returns (final_state, conversation_id) — pass the same
-    conversation_id back to continue the thread with memory."""
-    thread_id = conversation_id or str(uuid.uuid4())
+    conversation_id back to continue the thread with memory.
+
+    `owner` scopes the memory thread to one user, so knowing somebody else's
+    conversation_id never exposes their history."""
+    conversation_id = conversation_id or str(uuid.uuid4())
     initial: RAGState = {
         "question": question,
         "original_question": question,
@@ -311,6 +318,6 @@ def run_agent(
         "rewrites": 0,
         "tokens": {"input": 0, "output": 0},
     }
-    config = {"configurable": {"thread_id": thread_id}}
+    config = {"configurable": {"thread_id": f"{owner}:{conversation_id}"}}
     result = agent.invoke(initial, config=config)
-    return result, thread_id
+    return result, conversation_id

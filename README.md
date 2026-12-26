@@ -1,5 +1,7 @@
 # Enterprise-Grade Agentic RAG Platform
 
+[![CI](https://github.com/Os-De/agentic-rag-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/Os-De/agentic-rag-platform/actions/workflows/ci.yml)
+
 > A production-grade platform for **agentic RAG, fine-tuning, and MLOps** — designed and built end-to-end: system design, secure backend, observability, evaluation gates, drift detection, and cloud deployment. Built to demonstrate Lead GenAI Engineer (Systems Engineer) capabilities.
 
 **Status:** ✅ v1.0 — all phases implemented (see [PLAN.md](PLAN.md) for the phase map and what to study/extend in each).
@@ -111,13 +113,15 @@ Key endpoints: `/auth/token` `/auth/me` `/auth/change-password` `/ingest` `/docu
 
 ## Production
 
+Set a random `JWT_SECRET_KEY` (32+ characters, e.g. `openssl rand -hex 32`) and your own `ADMIN_PASSWORD` in `.env` first: with `ENVIRONMENT=prod` the API refuses to start on the public defaults.
+
 ```bash
 # Single VM with automatic HTTPS (Caddy):
 DOMAIN=rag.example.com POSTGRES_PASSWORD=... GRAFANA_PASSWORD=... \
   docker compose -f docker-compose.prod.yml up -d --build
 ```
 
-Managed cloud instead: follow [infra/azure.md](infra/azure.md) or [infra/gcp.md](infra/gcp.md). Release flow: `git tag v1.0.0 && git push --tags` → CD builds GHCR images (+ optional cloud deploy). CI runs lint + tests + eval-metric regression on every push; the full quality gate runs weekly and on demand (`eval.yml`).
+Managed cloud instead: follow [infra/azure.md](infra/azure.md) or [infra/gcp.md](infra/gcp.md). Release flow: `git tag v1.0.0 && git push --tags` → CD builds GHCR images (+ optional cloud deploy). CI runs lint + tests + eval-metric regression on every push; the full quality gate runs weekly and on demand (`eval.yml`) once the `OPENAI_API_KEY` repo secret is set.
 
 ## Development
 

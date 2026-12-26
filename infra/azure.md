@@ -38,8 +38,9 @@ az containerapp create -g rag-platform -n rag-api \
   --target-port 8000 --ingress external \
   --min-replicas 1 --max-replicas 3 \
   --secrets jwt-secret=keyvaultref:<kv-uri>/secrets/jwt-secret,identityref:system \
+    admin-password=keyvaultref:<kv-uri>/secrets/admin-password,identityref:system \
   --env-vars ENVIRONMENT=prod LLM_PROVIDER=openai \
-    JWT_SECRET_KEY=secretref:jwt-secret \
+    JWT_SECRET_KEY=secretref:jwt-secret ADMIN_PASSWORD=secretref:admin-password \
     DATABASE_URL="postgresql+psycopg://ragadmin:<pw>@rag-pg.postgres.database.azure.com:5432/rag" \
     QDRANT_URL="<qdrant-cloud-url>" CORS_ORIGINS="https://<your-ui-domain>"
 
