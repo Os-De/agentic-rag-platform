@@ -10,12 +10,13 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
+from app.agents.graph import get_agent
 from app.auth.admin_router import router as admin_router
 from app.auth.router import router as auth_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.core.ratelimit import limiter
-from app.db.session import init_db
+from app.db.session import init_db, startup_lock
 from app.ingestion.router import router as ingestion_router
 from app.rag.router import router as rag_router
 
@@ -34,7 +35,9 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         log.warning("tracing setup failed — continuing without it", error=str(exc))
 
-    init_db()
+    with startup_lock():
+        init_db()
+        get_agent()  # builds the graph and its conversation-memory tables
     log.info("database ready")
 
     try:

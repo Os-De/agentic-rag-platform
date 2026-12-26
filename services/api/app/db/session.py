@@ -1,6 +1,8 @@
 """Engine, session dependency, and first-run initialization (tables + admin seed)."""
 
-from collections.abc import Generator
+import time
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 
 import structlog
 from sqlalchemy import create_engine, select
@@ -21,6 +23,26 @@ def get_db() -> Generator[Session, None, None]:
         yield db
     finally:
         db.close()
+
+
+@contextmanager
+def startup_lock() -> Iterator[None]:
+    """Let one worker/replica at a time create tables and seed the admin."""
+    if engine.dialect.name != "postgresql":
+        yield
+        return
+    from sqlalchemy import text
+
+    # Poll instead of blocking in pg_advisory_lock(): a waiting query holds a snapshot,
+    # and the checkpointer's CREATE INDEX CONCURRENTLY waits for all snapshots → deadlock.
+    # AUTOCOMMIT for the same reason: no transaction stays open while we wait or work.
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        while not conn.scalar(text("SELECT pg_try_advisory_lock(727401)")):
+            time.sleep(0.5)
+        try:
+            yield
+        finally:
+            conn.execute(text("SELECT pg_advisory_unlock(727401)"))
 
 
 def _lightweight_migrations() -> None:

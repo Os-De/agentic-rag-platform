@@ -39,13 +39,15 @@ def collect_answers(api: str, email: str, password: str) -> Dataset:
         records = {"question": [], "answer": [], "contexts": [], "ground_truth": []}
         for row in rows:
             r = client.post(
-                "/api/v1/chat", json={"question": row["question"]}, headers=headers
+                "/api/v1/chat",
+                json={"question": row["question"], "include_content": True},
+                headers=headers,
             )
             r.raise_for_status()
             resp = r.json()
             records["question"].append(row["question"])
             records["answer"].append(resp["answer"])
-            records["contexts"].append([s["snippet"] for s in resp["sources"]] or [""])
+            records["contexts"].append([s["content"] for s in resp["sources"]] or [""])
             records["ground_truth"].append(row["ground_truth"])
             print(f"✔ answered: {row['question'][:60]}")
     return Dataset.from_dict(records)

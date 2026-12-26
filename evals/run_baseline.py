@@ -44,8 +44,10 @@ def main() -> None:
     with make_client(args.api) as client:
         headers = login(client, args.email, args.password)
         for row in rows:
-            resp, latency = ask(client, headers, {"question": row["question"]})
-            contexts = [s["snippet"] for s in resp.get("sources", [])]
+            resp, latency = ask(client, headers, {
+                "question": row["question"], "include_content": True,
+            })
+            contexts = [s["content"] for s in resp.get("sources", [])]
             usage = resp.get("usage") or {}
             record = {
                 "question": row["question"],

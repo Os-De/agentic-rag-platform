@@ -80,8 +80,11 @@ flowchart LR
 
 CRAG-lite with pre-retrieval analysis (ADR-009): the analyzer fixes typos before
 they poison retrieval, routes small talk past the pipeline, and flags superlative
-phase questions for metadata-ranked retrieval. Conversation memory: a checkpointer
-keyed by `conversation_id` carries recent turns for follow-up questions. Strategy
+phase questions for metadata-ranked retrieval. Conversation memory: a
+Postgres checkpointer keyed by user + `conversation_id` (ADR-012) carries recent turns, and
+the analyzer uses them to turn follow-ups into standalone queries. The small-talk verdict is
+double-checked in code, because that route skips the documents. If the grader rejects every
+chunk and no rewrites are left, the generator reads the best matches itself. Strategy
 knobs per request (`grading`, `max_rewrites`, `top_k`) power the eval program's
 model×strategy matrix.
 
@@ -142,7 +145,7 @@ MLflow tracks experiments and registers model versions; RAGAS scores and the
 ## 9. Deployment topology
 
 - **Local dev:** `docker-compose.yml` with profiles; Ollama on host GPU.
-- **Production VM:** `docker-compose.prod.yml` — Caddy terminates TLS (automatic Let's Encrypt) and is the only exposed service; API runs multi-worker as non-root with healthchecks; monitoring binds to localhost (SSH tunnel). See ADR-010.
+- **Production VM:** `docker-compose.prod.yml` — Caddy terminates TLS (automatic Let's Encrypt) and is the only exposed service; API runs as non-root with healthchecks; monitoring binds to localhost (SSH tunnel). See ADR-010.
 - **Managed cloud:** Azure Container Apps / GCP Cloud Run + Qdrant Cloud + managed Postgres + Key Vault/Secret Manager — step-by-step in `infra/azure.md` and `infra/gcp.md`.
 - **CD:** git tag `v*` → GitHub Actions builds/pushes GHCR images → optional cloud deploy + smoke test (`.github/workflows/cd.yml`).
 

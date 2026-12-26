@@ -122,7 +122,7 @@ Every `/chat` question logs to `query_log`; `run_drift_job.py` compares the roll
 
 ## Phase 9 — Production & Publishing ✅ deploy pack implemented — the launch is yours
 
-Hardened prod compose (Caddy auto-HTTPS, localhost-bound monitoring, multi-worker non-root API, healthchecks), CD workflow (tag → GHCR → optional cloud deploy + smoke test), Azure/GCP step-by-step guides.
+Hardened prod compose (Caddy auto-HTTPS, localhost-bound monitoring, non-root API, healthchecks), CD workflow (tag → GHCR → optional cloud deploy + smoke test), Azure/GCP step-by-step guides.
 
 - [ ] Pick a target: VM (`docker-compose.prod.yml`) or managed (infra/azure.md / infra/gcp.md)
 - [ ] Deploy; secrets in Key Vault/Secret Manager; CORS locked to your domain

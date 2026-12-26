@@ -36,7 +36,7 @@ def retrieve(query: str, k: int | None = None, source: str | None = None) -> lis
     return docs
 
 
-def retrieve_by_phase_rank(k: int | None = None) -> list[Document]:
+def retrieve_by_phase_rank(k: int | None = None, source: str | None = None) -> list[Document]:
     """Chunks ordered by phase_number DESC — no embedding involved.
 
     Answers structure questions ("what is the final phase?") that similarity
@@ -48,12 +48,13 @@ def retrieve_by_phase_rank(k: int | None = None) -> list[Document]:
 
     s = get_settings()
     k = k or s.retrieval_top_k
+    must = [qm.FieldCondition(key="metadata.phase_number", range=qm.Range(gte=0))]
+    if source:
+        must.append(qm.FieldCondition(key="metadata.source", match=qm.MatchValue(value=source)))
     try:
         points, _ = get_client().scroll(
             collection_name=s.qdrant_collection,
-            scroll_filter=qm.Filter(
-                must=[qm.FieldCondition(key="metadata.phase_number", range=qm.Range(gte=0))]
-            ),
+            scroll_filter=qm.Filter(must=must),
             order_by=qm.OrderBy(key="metadata.phase_number", direction=qm.Direction.DESC),
             limit=k,
             with_payload=True,

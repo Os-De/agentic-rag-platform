@@ -1,3 +1,15 @@
 {"question": "What does the ingestion pipeline do with an uploaded file?", "ground_truth": "It extracts text, splits it into overlapping chunks, embeds each chunk, upserts the vectors into Qdrant, and registers the upload in PostgreSQL with a content hash and chunk count."}
 {"question": "What are the three user roles and what can each do?", "ground_truth": "Viewer can chat and read; engineer can additionally ingest documents; admin can additionally manage users."}
 {"question": "What happens when the agent finds no relevant chunks for a question?", "ground_truth": "It rewrites the query once and retries retrieval; if still nothing relevant is found, it answers honestly that it does not know instead of guessing."}
+{"question": "Which file types can be uploaded?", "ground_truth": "Text, Markdown, PDF, Word (.docx) and HTML files."}
+{"question": "What happens if I upload the same file twice?", "ground_truth": "Identical content is detected by its hash, so no duplicates are created."}
+{"question": "What does the query analyzer do?", "ground_truth": "It fixes spelling, clarifies vague terms, routes small talk away from retrieval, and detects questions about the last or final phase."}
+{"question": "Which LLM providers are supported?", "ground_truth": "Local models served by Ollama, and API models from OpenAI and Anthropic, chosen per request."}
+{"question": "When do alert rules fire?", "ground_truth": "On API downtime, high error rate, slow responses, and low retrieval scores."}
+{"question": "What are the default chunk size and overlap?", "ground_truth": "800 characters per chunk with 120 characters of overlap, tunable via environment variables."}
+{"question": "Why are retrieved chunks graded?", "ground_truth": "Vector similarity is not relevance; grading each chunk with a small LLM call filters noise before generation and reduces hallucinations, at extra latency and cost."}
+{"question": "Why must documents be re-ingested after switching embedding models?", "ground_truth": "Each embedding model has its own vector space and dimension, so vectors from different models are not comparable and a fresh collection is needed."}
+{"question": "What is the final phase of the platform?", "ground_truth": "Phase 9, production and publishing: automatic HTTPS with Caddy, image releases through the CD pipeline, and cloud deployment guides."}
+{"question": "Which phase introduces evaluation?", "ground_truth": "Phase 6, with RAGAS scoring, MLflow tracking and a quality gate."}
+{"question": "How does the platform detect drift?", "ground_truth": "A scheduled job compares production queries against a reference set."}
+{"question": "Can a disabled account be deleted without losing its history?", "ground_truth": "Accounts can be disabled without deleting their history, and privileged actions are kept in the audit trail."}

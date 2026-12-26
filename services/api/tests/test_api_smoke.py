@@ -39,21 +39,33 @@ class FakeLLM:
 
     def __init__(self):
         self.generation_prompts: list[str] = []
+        self.analyzer_prompts: list[str] = []
+        self.wants_latest_phase = False
+        self.grade = True
 
     def with_structured_output(self, schema, include_raw=False):
         assert include_raw, "grading must keep the raw message or its tokens go uncounted"
 
+        fake = self
+
         class Grader:
             def invoke(self, _prompt):
                 raw = AIMessage("", usage_metadata=USAGE)
-                return {"raw": raw, "parsed": schema(relevant=True), "parsing_error": None}
+                return {"raw": raw, "parsed": schema(relevant=fake.grade), "parsing_error": None}
 
         return Grader()
 
     def invoke(self, prompt):
         if isinstance(prompt, str):  # analyzer
+            if "User query: " not in prompt:  # rewriter
+                return AIMessage("rewritten query", usage_metadata=USAGE)
+            self.analyzer_prompts.append(prompt)
             question = prompt.split("User query: ")[1].split("\n")[0]
-            text = json.dumps({"corrected_query": question, "route": "retrieve"})
+            text = json.dumps({
+                "corrected_query": question,
+                "route": "retrieve",
+                "wants_latest_phase": self.wants_latest_phase,
+            })
         else:
             self.generation_prompts.append(prompt[1][1])
             text = "Paris [1]"
@@ -65,6 +77,7 @@ def llm(monkeypatch):
     qdrant = QdrantClient(":memory:")
     fake = FakeLLM()
     vectorstore.get_vector_store.cache_clear()
+    graph.get_agent.cache_clear()
     monkeypatch.setattr(vectorstore, "get_client", lambda: qdrant)
     monkeypatch.setattr(retriever, "get_client", lambda: qdrant)
     monkeypatch.setattr(vectorstore, "get_embeddings", FakeEmbeddings)
@@ -150,3 +163,44 @@ def test_upload_limit_and_type_are_enforced(client, admin, monkeypatch):
     assert upload(client, admin, b"x" * 11).status_code == 413
     r = client.post("/api/v1/ingest", headers=admin, files={"file": ("a.exe", b"x")})
     assert r.status_code == 415
+
+
+def test_analyzer_sees_the_conversation_so_follow_ups_can_be_resolved(client, admin, llm):
+    upload(client, admin)
+    r = client.post("/api/v1/chat", headers=admin, json={"question": "Tell me about Paris"})
+    client.post("/api/v1/chat", headers=admin,
+                json={"question": "How big is it?", "conversation_id": r.json()["conversation_id"]})
+    assert "Tell me about Paris" not in llm.analyzer_prompts[0].split("User query: ")[0]
+    assert "User: Tell me about Paris" in llm.analyzer_prompts[1]
+
+
+def test_full_chunk_text_is_opt_in(client, admin):
+    text = "The capital of France is Paris. " * 20
+    upload(client, admin, text.encode())
+    short = client.post("/api/v1/chat", headers=admin, json={"question": "Capital?"}).json()
+    full = client.post("/api/v1/chat", headers=admin,
+                       json={"question": "Capital?", "include_content": True}).json()
+    assert short["sources"][0]["content"] is None
+    assert len(full["sources"][0]["content"]) > 240
+
+
+def test_phase_ranking_respects_the_source_filter(monkeypatch):
+    seen = {}
+
+    class Client:
+        def scroll(self, **kwargs):
+            seen.update(kwargs)
+            return [], None
+
+    monkeypatch.setattr(retriever, "get_client", Client)
+    retriever.retrieve_by_phase_rank(k=2, source="a.md")
+    keys = [c.key for c in seen["scroll_filter"].must]
+    assert keys == ["metadata.phase_number", "metadata.source"]
+
+
+def test_grader_rejecting_everything_does_not_hide_the_evidence(client, admin, llm):
+    upload(client, admin)
+    llm.grade = False
+    r = client.post("/api/v1/chat", headers=admin, json={"question": "Capital of France?"})
+    assert r.json()["rewrites"] == 1  # it still tries a rewrite first
+    assert "The capital of France is Paris." in llm.generation_prompts[-1]

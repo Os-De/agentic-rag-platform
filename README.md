@@ -12,7 +12,7 @@ Authenticated users upload documents and ask questions answered **only** from th
 
 | Capability | Implementation |
 |---|---|
-| Agentic RAG (LangGraph) | analyze → route → retrieve → grade → rewrite → generate, with conversation memory |
+| Agentic RAG (LangGraph) | analyze → route → retrieve → grade → rewrite → generate, with durable conversation memory (Postgres) |
 | Query analysis | Spell/ambiguity correction before retrieval; small-talk routing; superlative-intent detection (ADR-009) |
 | Structural retrieval | `phase_number` metadata + Qdrant range index: "what's the final phase?" ranks by structure, not text similarity |
 | Multi-provider LLMs | Ollama (local) / OpenAI / Anthropic — switchable per request |
@@ -162,4 +162,6 @@ MLOps workflows: [evals/](evals/README.md) (eval program) · [ml/evaluation](ml/
 
 - **Re-ingest after upgrading** from the pre-analyzer version: old chunks lack `phase_number` metadata (delete the collection in the Qdrant dashboard or change `QDRANT_COLLECTION`, then re-run `scripts/ingest_samples.py`).
 - Arabic/multilingual corpora: set a multilingual embedding model (see `.env.example`) and re-ingest; `qwen2.5:7b` is a strong local model for Arabic.
+- **Qdrant 1.12 → 1.16:** if you have data from an older checkout, delete the `qdrant_data` volume and re-ingest (Qdrant only supports upgrading one minor version at a time).
+- **Model size matters:** the default `llama3.1:8b` or an API model is recommended. Very small models (1–3B) stay grounded but misread context more often.
 - License: MIT.

@@ -22,6 +22,7 @@ def run_combo(client, headers, rows, model_cfg, strategy) -> dict | None:
     for row in rows:
         payload = {
             "question": row["question"],
+            "include_content": True,
             "provider": model_cfg["provider"],
             "model": model_cfg["model"],
             **strategy["params"],
@@ -31,7 +32,7 @@ def run_combo(client, headers, rows, model_cfg, strategy) -> dict | None:
         except Exception as exc:  # model missing / no API key → skip combo
             print(f"  ✘ skipped ({exc})")
             return None
-        contexts = [s["snippet"] for s in resp.get("sources", [])]
+        contexts = [s["content"] for s in resp.get("sources", [])]
         grounded.append(sentence_groundedness(resp["answer"], contexts))
         complete.append(completeness_vs_points(resp["answer"], [row["ground_truth"]]))
         lats.append(latency)

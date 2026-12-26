@@ -67,3 +67,9 @@ Short records of *why* — the part dev ask about. Format: Context → Decision 
 **Context:** LangSmith traces live in LangChain's cloud — a blocker when trace data (prompts, documents) must stay on-prem. The OTel ecosystem offers two vendor-neutral instrumentations for LLM apps.
 **Decision:** A `TRACING_BACKEND` switch: `phoenix` uses OpenInference (TraceAI) instrumentation exporting to a self-hosted Arize Phoenix container (best LLM-native trace UI); `traceloop` uses OpenLLMetry auto-instrumentation (LangChain, OpenAI, Anthropic, Qdrant) exporting OTLP to any collector (Jaeger container included). Both ship in the `tracing` compose profile; LangSmith remains available independently via env.
 **Consequences:** Traces can stay entirely on your infrastructure; one env var swaps backends; extra deps in the API image. Only one OTel backend active at a time (both set the global tracer provider).
+
+## ADR-012: Conversation memory in PostgreSQL
+
+**Context:** Memory lived inside each API process. It vanished on restart, and with several workers a follow-up could land on one that had never seen the conversation.
+**Decision:** LangGraph's Postgres checkpointer on the existing database, one checkpoint per turn, with threads keyed by user id + `conversation_id`. The analyzer also sees the conversation, so "what about its limits?" is rewritten into a standalone query *before* retrieval. SQLite (tests) keeps in-process memory.
+**Consequences:** Restarts and replicas keep conversations, and no new service is needed. Threads are kept until deleted, so a retention job is future work. Production runs one worker by default because rate limits and `/metrics` are still per process.
